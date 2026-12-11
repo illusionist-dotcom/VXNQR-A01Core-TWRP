@@ -57,10 +57,11 @@ jobs:
           repo version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
       - name: Initialize TWRP 11 source
+        shell: bash
         run: |
           mkdir -p "$GITHUB_WORKSPACE/android"
           cd "$GITHUB_WORKSPACE/android"
-          repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp.git -b twrp-11.0 --depth=1 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-11 --depth=1 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
           repo sync -c --force-sync --no-clone-bundle --no-tags -j2 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
       - name: Fetch pinned A01 Core device tree
