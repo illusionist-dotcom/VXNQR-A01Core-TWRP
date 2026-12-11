@@ -2,7 +2,7 @@
 
 ## Inputs
 
-- TWRP manifest: `https://github.com/minimal-manifest-twrp/platform_manifest_twrp.git`, branch `twrp-11.0`.
+- TWRP manifest: `https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git`, branch `twrp-11` (the official minimal AOSP manifest for Android 10+).
 - Device tree: `https://github.com/almondnguyen/twrp_device_samsung_a01core.git`, commit `25076ccc634aafcb1f647d44bf42a52b7a2c35c5`.
 - Product: `twrp_a01core-eng`.
 
