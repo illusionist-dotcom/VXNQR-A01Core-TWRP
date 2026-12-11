@@ -1,0 +1,117 @@
+name: Build TWRP 11 for Samsung A01 Core
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-twrp.yml'
+      - 'scripts/**'
+      - 'README.md'
+      - 'docs/**'
+      - '.gitignore'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # GitHub-hosted runners are free for public repositories. Private-repository
+    # usage depends on the account's remaining included minutes.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out build instructions
+        uses: actions/checkout@v4
+
+      - name: Record runner capacity
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          : > "$GITHUB_WORKSPACE/build.log"
+          {
+            echo 'Runner disk:'
+            df -h
+            echo 'Runner memory:'
+            free -h
+            echo "Logical CPUs: $(nproc)"
+          } 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Install build prerequisites
+        shell: bash
+        run: |
+          sudo apt-get update 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          sudo apt-get install -y bc bison build-essential ccache curl flex \
+            g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick \
+            lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5-dev \
+            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
+            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 \
+            2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Install repo launcher
+        shell: bash
+        run: |
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /tmp/repo 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          chmod a+x /tmp/repo
+          sudo install /tmp/repo /usr/local/bin/repo
+          repo version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Initialize TWRP 11 source
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/android"
+          cd "$GITHUB_WORKSPACE/android"
+          repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp.git -b twrp-11.0 --depth=1 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j2 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Fetch pinned A01 Core device tree
+        env:
+          DEVICE_TREE_REVISION: 25076ccc634aafcb1f647d44bf42a52b7a2c35c5
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/android/device/samsung"
+          git init "$GITHUB_WORKSPACE/android/device/samsung/a01core"
+          cd "$GITHUB_WORKSPACE/android/device/samsung/a01core"
+          git remote add origin https://github.com/almondnguyen/twrp_device_samsung_a01core.git
+          git fetch --depth=1 origin "$DEVICE_TREE_REVISION" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          git checkout --detach FETCH_HEAD 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          test "$(git rev-parse HEAD)" = "$DEVICE_TREE_REVISION"
+          python3 -c 'import json,pathlib; p=pathlib.Path("twrp.dependencies"); d=json.loads(p.read_text()) if p.exists() else []; assert isinstance(d,list), "twrp.dependencies must be a JSON array"; assert not d, "Pinned tree declares external dependencies; add explicit pinned fetch rules before building"; print("Dependency validation passed: no external dependencies declared")'
+
+      - name: Build recovery image
+        working-directory: android
+        shell: bash
+        run: |
+          set -o pipefail
+          export ALLOW_MISSING_DEPENDENCIES=true
+          {
+            source build/envsetup.sh
+            lunch twrp_a01core-eng
+            mka -j2 recoveryimage
+          } 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Collect and validate outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          if [[ -f "$GITHUB_WORKSPACE/build.log" ]]; then
+            cp "$GITHUB_WORKSPACE/build.log" "$GITHUB_WORKSPACE/artifacts/build.log"
+          fi
+          img="$GITHUB_WORKSPACE/android/out/target/product/a01core/recovery.img"
+          if [[ -f "$img" ]]; then
+            cp "$img" "$GITHUB_WORKSPACE/artifacts/recovery.img"
+            tar -cf "$GITHUB_WORKSPACE/artifacts/recovery.tar" -C "$GITHUB_WORKSPACE/artifacts" recovery.img
+            python3 scripts/validate_recovery.py "$GITHUB_WORKSPACE/artifacts/recovery.img"
+            (cd "$GITHUB_WORKSPACE/artifacts" && sha256sum recovery.img recovery.tar > SHA256SUMS.txt)
+            tar -tf "$GITHUB_WORKSPACE/artifacts/recovery.tar" | grep -Fx recovery.img
+          fi
+          python3 scripts/verify_artifacts.py "$GITHUB_WORKSPACE/artifacts" --allow-missing
+
+      - name: Upload build artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-a01core-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
