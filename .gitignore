@@ -1,0 +1,9 @@
+android/
+artifacts/
+build.log
+*.img
+*.tar
+*.zip
+__pycache__/
+.pytest_cache/
+
